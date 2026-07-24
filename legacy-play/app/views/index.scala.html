@@ -1,5 +1,43 @@
 @()
 
-@main("Welcome to Play") {
-  <h1>Welcome to Play!</h1>
+@main("Tasks — Legacy Backbone") {
+
+    <main class="app">
+        <h1>Tasks</h1>
+
+        <form id="task-form" class="task-form" autocomplete="off">
+            <input type="text" name="title" class="task-form__input" placeholder="What needs doing?" maxlength="255">
+            <button type="submit" class="task-form__add">Add</button>
+        </form>
+
+        <p id="task-error" class="task-error" role="alert" hidden></p>
+
+        <ul id="task-list" class="task-list"></ul>
+    </main>
+
+    @* ---- Underscore.js client-side templates ---- *@
+    <script type="text/template" id="task-item-template">
+        <span class="task-item__title <%= status === 'DONE' ? 'is-done' : '' %>"><%- title %></span>
+        <select class="task-item__status">
+            <option value="TODO"        <%= status === 'TODO'        ? 'selected' : '' %>>To do</option>
+            <option value="IN_PROGRESS" <%= status === 'IN_PROGRESS' ? 'selected' : '' %>>In progress</option>
+            <option value="DONE"        <%= status === 'DONE'        ? 'selected' : '' %>>Done</option>
+        </select>
+        <button type="button" class="task-item__delete" title="Delete">&times;</button>
+    </script>
+
+    @* ---- Vendored libraries (no build step — plain script tags) ---- *@
+    <script src="@routes.Assets.versioned("javascripts/vendor/jquery-3.7.1.min.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/vendor/underscore-1.13.6.min.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/vendor/backbone-1.6.0.min.js")"></script>
+
+    @* ---- Application (Collection is the single source of truth) ---- *@
+    <script src="@routes.Assets.versioned("javascripts/app/namespace.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/app/models/task.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/app/collections/tasks.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/app/views/task-item-view.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/app/views/task-list-view.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/app/views/task-form-view.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/app/router.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/app/main.js")"></script>
 }
