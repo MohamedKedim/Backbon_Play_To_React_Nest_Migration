@@ -1,0 +1,9 @@
+target/
+project/target/
+project/project/
+node_modules/
+dist/
+.idea/
+*.iml
+logs/
+.env
