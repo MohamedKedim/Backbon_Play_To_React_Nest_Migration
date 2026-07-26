@@ -1,0 +1,22 @@
+# Production reverse proxy (Caddy). Single public entry point in front of
+# both backends. This is the file that makes Play and NestJS look like one
+# application to the browser.
+#
+# Routing rule — the ONE line that owns the migration:
+#   POST /api/tasks           -> NestJS   (the migrated endpoint)
+#   everything else           -> Play     (shell, assets, other /api/tasks verbs)
+#
+# Moving another endpoint later = add another matcher here. Rolling back =
+# delete the matcher. No backend redeploy either way.
+#
+# Hostnames `nest` and `play` resolve via docker-compose service names.
+
+:80 {
+	@createTask {
+		method POST
+		path /api/tasks
+	}
+	reverse_proxy @createTask nest:3000
+
+	reverse_proxy play:9000
+}

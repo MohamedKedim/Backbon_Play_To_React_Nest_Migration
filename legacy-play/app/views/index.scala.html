@@ -15,16 +15,22 @@
         <ul id="task-list" class="task-list"></ul>
     </main>
 
-    @* ---- Underscore.js client-side templates ---- *@
-    <script type="text/template" id="task-item-template">
-        <span class="task-item__title <%= status === 'DONE' ? 'is-done' : '' %>"><%- title %></span>
-        <select class="task-item__status">
-            <option value="TODO"        <%= status === 'TODO'        ? 'selected' : '' %>>To do</option>
-            <option value="IN_PROGRESS" <%= status === 'IN_PROGRESS' ? 'selected' : '' %>>In progress</option>
-            <option value="DONE"        <%= status === 'DONE'        ? 'selected' : '' %>>Done</option>
-        </select>
-        <button type="button" class="task-item__delete" title="Delete">&times;</button>
-    </script>
+    @*
+     * LEGACY (Part 1): Underscore.js client-side template consumed by
+     * App.Views.TaskItem. Kept in source for reviewer reference; superseded
+     * in Part 2 by JSX in frontend-react/src/TaskListReact.tsx. Not loaded
+     * because task-item-view.js is no longer included below.
+     *
+     *   <script type="text/template" id="task-item-template">
+     *       <span class="task-item__title <%= status === 'DONE' ? 'is-done' : '' %>"><%- title %></span>
+     *       <select class="task-item__status">
+     *           <option value="TODO"        <%= status === 'TODO'        ? 'selected' : '' %>>To do</option>
+     *           <option value="IN_PROGRESS" <%= status === 'IN_PROGRESS' ? 'selected' : '' %>>In progress</option>
+     *           <option value="DONE"        <%= status === 'DONE'        ? 'selected' : '' %>>Done</option>
+     *       </select>
+     *       <button type="button" class="task-item__delete" title="Delete">&times;</button>
+     *   </script>
+     *@
 
     @* ---- Vendored libraries (no build step — plain script tags) ---- *@
     <script src="@routes.Assets.versioned("javascripts/vendor/jquery-3.7.1.min.js")"></script>
@@ -35,8 +41,28 @@
     <script src="@routes.Assets.versioned("javascripts/app/namespace.js")"></script>
     <script src="@routes.Assets.versioned("javascripts/app/models/task.js")"></script>
     <script src="@routes.Assets.versioned("javascripts/app/collections/tasks.js")"></script>
-    <script src="@routes.Assets.versioned("javascripts/app/views/task-item-view.js")"></script>
-    <script src="@routes.Assets.versioned("javascripts/app/views/task-list-view.js")"></script>
+
+    @*
+     * LEGACY (Part 1) — the pure-Backbone list views. Superseded in Part 2
+     * by App.Views.TaskListReact (see below). Files kept on disk with
+     * LEGACY header comments; script tags disabled here.
+     *
+     *   <script src="@routes.Assets.versioned("javascripts/app/views/task-item-view.js")"></script>
+     *   <script src="@routes.Assets.versioned("javascripts/app/views/task-list-view.js")"></script>
+     *@
+
+    @* ---- Part 2: React bundle + Backbone wrapper view ------------------
+     * The IIFE bundle produced by frontend-react/ exposes
+     * window.AppReact.{mount,unmount}. It must load BEFORE the wrapper
+     * view file so window.AppReact exists at parse time.
+     *@
+    <script src="@routes.Assets.versioned("javascripts/react/dist/app-react.iife.js")"></script>
+    <script src="@routes.Assets.versioned("javascripts/app/views/task-list-react-view.js")"></script>
+
+    @* Backbone form view is unchanged from Part 1 — proves cross-framework
+     * communication: this view (Backbone) creates tasks through the shared
+     * collection, and the React list re-renders via a Backbone 'add' event.
+     *@
     <script src="@routes.Assets.versioned("javascripts/app/views/task-form-view.js")"></script>
     <script src="@routes.Assets.versioned("javascripts/app/router.js")"></script>
     <script src="@routes.Assets.versioned("javascripts/app/main.js")"></script>

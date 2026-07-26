@@ -1,3 +1,12 @@
+// =============================================================================
+// LEGACY — Part 1 (Backbone).
+// Companion to task-list-view.js (also legacy). Both were replaced in
+// Part 2 by the single React component TaskListReact.tsx
+// (frontend-react/src/TaskListReact.tsx), which renders the whole list
+// including individual rows. Kept on disk as a Part 1 reference; no
+// <script> tag in index.scala.html loads this file anymore.
+// =============================================================================
+
 // Renders one task as an <li>: title, status dropdown, delete button.
 // Writes go through the model (which the collection owns) — save() and
 // destroy() hit /api/tasks/:id. The view never fetches; it reacts to model

@@ -1,3 +1,14 @@
+// =============================================================================
+// LEGACY — Part 1 (Backbone).
+// Superseded in Part 2 by App.Views.TaskListReact
+// (see task-list-react-view.js), which mounts a React component into the
+// same DOM node while reading and writing through the same
+// App.Collections.Tasks. This file is intentionally kept on disk (and no
+// longer loaded by index.scala.html) so a reviewer can compare the
+// Backbone- and React-style implementations side by side. The one-liner
+// swap that retires it lives in public/javascripts/app/main.js.
+// =============================================================================
+
 // Renders the whole collection as a <ul>. It owns no data of its own — it
 // only listens to the collection and paints TaskItem views. Swapping this out
 // for a React component in Part 2 means re-subscribing to the same events.

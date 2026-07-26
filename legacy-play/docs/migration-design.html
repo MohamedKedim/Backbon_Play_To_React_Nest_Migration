@@ -1,0 +1,230 @@
+<h1>Migration Design Document</h1>
+<p><strong>Project:</strong> Task Manager modernization &mdash; Backbone.js + Play Framework &rarr; React + TypeScript / NestJS.<br>
+<strong>Audience:</strong> engineering reviewers and the team executing the migration.<br>
+<strong>Purpose:</strong> explain the strategy, the architecture at every stage, and the risks, so the migration can be executed incrementally and safely.</p>
+
+<p>This document is organised <strong>by architecture</strong>. It walks through five snapshots &mdash; where we start, what changes on the frontend, what changes on the backend, how everything coexists mid-migration, and the final target &mdash; and under each one it details the technical aspects. The migration strategy, frontend plan, backend plan, deployment strategy, and risks are woven into these stages.</p>
+
+<hr>
+
+<h2>1. Migration Strategy</h2>
+
+<h3>Rewrite or migrate incrementally?</h3>
+<p><strong>Incrementally.</strong> A full rewrite (&ldquo;stop the world, rebuild, switch over&rdquo;) is rejected. The application is live and must keep working; a big-bang rewrite means a long branch with no feedback, a single terrifying cut-over, and no cheap way back if it goes wrong. Incremental migration keeps the app shippable at every step, lets the team learn the new stack on small pieces, and makes each change independently reversible.</p>
+
+<h3>Which pattern?</h3>
+<p>The <strong>Strangler Fig pattern</strong>, applied to <em>both</em> ends of the stack independently:</p>
+<ul>
+<li><strong>Frontend-first</strong> on the client: React grows inside the Backbone app one view at a time until Backbone is fully replaced.</li>
+<li><strong>Backend-first</strong> on the server: NestJS takes over one endpoint at a time behind a reverse proxy until Play is fully replaced.</li>
+</ul>
+<p>Both are <strong>feature-by-feature</strong> migrations. They work because of two deliberate design decisions that act as stable <em>seams</em>: a <strong>pinned API contract</strong> (the JSON shape never changes, so either backend can serve either frontend) and a <strong>shared external database</strong> (both backends are just clients of one Postgres, so there is no data migration). The seam holds still while the implementation moves behind it.</p>
+
+<hr>
+
+<h2>2. Architecture 1 &mdash; Initial (as-is)</h2>
+
+<pre>
+        Browser
+           |
+     +-----------------------------------+
+     |        Play Framework  :9000       |
+     |  - Twirl HTML shell (GET /)        |
+     |  - Static assets (/assets/*)       |
+     |  - JSON API (/api/tasks CRUD)      |
+     |  - Backbone.js SPA served to client|
+     +-----------------------------------+
+           |
+     Aiven PostgreSQL  (schema owned by Play Evolutions)
+</pre>
+
+<h3>In plain terms</h3>
+<p>One server process does everything: it hands the browser an HTML page plus JavaScript, serves the JSON API that JavaScript calls, and owns the database. The browser runs a Backbone.js single-page app.</p>
+
+<h3>Technical aspects</h3>
+<ul>
+<li><strong>Frontend:</strong> Backbone Model / Collection / Views + jQuery + Underscore, loaded as plain script tags (no build step). The <strong>Collection is the single source of truth</strong> &mdash; every read and write flows through it, no view calls the network directly.</li>
+<li><strong>Backend:</strong> Play controllers over plain JDBC; schema created and versioned by <strong>Play Evolutions</strong>.</li>
+<li><strong>Contract:</strong> the JSON shape is hand-pinned in the model&rsquo;s serializer (stable field names, ISO-8601 timestamps, status enum) &mdash; deliberately, so a second producer can reproduce it exactly.</li>
+<li><strong>Database:</strong> hosted Postgres (Aiven), reached over the network &mdash; external on purpose, so more than one service can share it later.</li>
+</ul>
+
+<hr>
+
+<h2>3. Architecture 2 &mdash; Frontend migration (Backbone &rarr; React + TypeScript)</h2>
+
+<pre>
+     +--------------------------------------------------+
+     |            Play HTML shell (unchanged)           |
+     |                                                  |
+     |  [ Backbone form ]        [ React list island ]  |
+     |        |                          |              |
+     |        +----------+   +-----------+              |
+     |                   v   v                          |
+     |        Backbone Collection  (single source of    |
+     |                 truth, url: /api/tasks)          |
+     +--------------------------------------------------+
+                          |
+                     Play JSON API  ->  Postgres
+</pre>
+
+<h3>In plain terms</h3>
+<p>React is mounted <em>inside</em> the existing page, replacing one view (the task list) while the rest of the app stays Backbone. Both the old form and the new React list read and write the same Backbone Collection, so they stay in sync automatically. The user sees no difference.</p>
+
+<h3>Technical aspects</h3>
+<ul>
+<li><strong>Bootstrapping:</strong> a thin Backbone view wraps the React root &mdash; it mounts React into a DOM node and unmounts it on teardown. Exactly one file knows about both frameworks; everything else is purely one or the other.</li>
+<li><strong>Routing:</strong> Backbone.Router keeps owning URLs during the transition. It is replaced by React Router only at the end, once most views are React &mdash; not on day one.</li>
+<li><strong>State management:</strong> the Backbone Collection remains the single source of truth. React does <em>not</em> own the data; a small hook subscribes to Collection events and re-renders. No competing store (Redux/Context) duplicating what the Collection already holds. Later, the Collection is replaced by a dedicated data layer (e.g. TanStack Query) as the last step.</li>
+<li><strong>Authentication:</strong> unchanged. React writes go through the Collection&rsquo;s existing sync mechanism, so the same cookies/session ride along on every request. Auth is not touched by the frontend migration.</li>
+<li><strong>Shared components:</strong> the React list renders the same DOM classes the Backbone view produced, so the two look identical. New shared UI is built as React components and, if needed during transition, wrapped for use from Backbone.</li>
+<li><strong>CSS strategy:</strong> the global stylesheet is preserved unchanged (React reproduces the existing class names), so styling is inherited for free. CSS Modules / a utility framework are introduced <em>per new component</em> later, not as an upfront rewrite.</li>
+<li><strong>Testing strategy:</strong> React components tested with a component testing library; existing behaviour preserved. The framework <strong>bridge is the highest-risk code</strong> (event subscriptions can leak), so it gets integration tests that mount a real Collection and assert re-render and clean teardown.</li>
+</ul>
+
+<hr>
+
+<h2>4. Architecture 3 &mdash; Backend migration (Play &rarr; NestJS)</h2>
+
+<pre>
+                     Browser
+                        |
+             Reverse proxy  (single entry point)
+              +----------+-----------+
+     everything else            POST /api/tasks
+              |                       |
+         Play :9000             NestJS :3000
+              +----------+-----------+
+                         |
+               Shared PostgreSQL
+        (schema still owned by Play Evolutions)
+</pre>
+
+<h3>In plain terms</h3>
+<p>A reverse proxy becomes the front door. It sends one migrated endpoint to NestJS and everything else to Play. Both services talk to the same database, so a row written by NestJS is instantly visible to Play. Moving an endpoint is a proxy config change, not a rewrite.</p>
+
+<h3>Technical aspects</h3>
+<ul>
+<li><strong>API ownership:</strong> the proxy owns routing. Endpoints move one at a time; Play stays the default owner of everything not yet migrated. The proxy rule is the unit of migration.</li>
+<li><strong>Database access:</strong> both services share one table. <strong>Play Evolutions stays the sole owner of the schema</strong> during transition; NestJS maps onto the existing table and runs no migrations. This is enforced structurally by giving NestJS a data-only database role (no schema-change rights).</li>
+<li><strong>Service boundaries:</strong> this is a &ldquo;branch by abstraction&rdquo; at the HTTP layer. NestJS first owns a single write path, then a whole resource, and can later be split into cleanly bounded modules/services as scope grows.</li>
+<li><strong>Authentication:</strong> during transition, a <strong>stateless shared-secret token (JWT)</strong> both services validate with the same key, so a request is authorised identically regardless of which backend answers. End state moves validation to the edge (the proxy) which injects a trusted identity header to the upstreams.</li>
+<li><strong>Error handling:</strong> NestJS reshapes its error responses to match the incumbent&rsquo;s exact body shape, so the frontend&rsquo;s error handling behaves the same no matter who served the request. Verified by a golden contract test comparing both backends&rsquo; output.</li>
+<li><strong>Logging:</strong> structured (JSON) logs from both services, carrying a shared correlation/trace id that the proxy injects, so a single request can be followed across services.</li>
+<li><strong>Monitoring:</strong> health checks per service; per-endpoint latency and error-rate metrics split by backend; and a dashboard on total database connections &mdash; because two pools now share one connection ceiling.</li>
+</ul>
+
+<hr>
+
+<h2>5. Architecture 4 &mdash; Integrated (mid-migration coexistence)</h2>
+
+<pre>
+                         Browser
+                            |
+                Reverse proxy  (routing + flags)
+             +--------------+---------------+
+             |                              |
+        Play :9000                     NestJS :3000
+   - HTML shell + assets           - migrated endpoints
+   - not-yet-migrated API                  |
+             |                              |
+             +--------------+---------------+
+                            |
+                    Shared PostgreSQL
+
+   Frontend in the browser:
+     [ Backbone shell + views ]  +  [ React islands ]
+              both read/write the same Collection
+</pre>
+
+<h3>In plain terms</h3>
+<p>This is the reality for most of the migration&rsquo;s life: <strong>two frontends and two backends running at the same time</strong>, stitched into one seamless app. Some views are Backbone, some are React; some endpoints are Play, some are NestJS. The user cannot tell. This coexistence is what makes safe, gradual release possible.</p>
+
+<h3>Technical aspects &mdash; Deployment &amp; release strategy</h3>
+<ul>
+<li><strong>Feature flags:</strong> two levers. On the backend, the <em>proxy routing rule</em> is the flag that decides Play vs NestJS per endpoint. On the frontend, a flag decides Backbone-view vs React-view per feature. Both flip without a code change.</li>
+<li><strong>Canary releases:</strong> the proxy can split traffic &mdash; send a small percentage of an endpoint to NestJS, watch the metrics, then ramp up. Safe because both paths write the same database with the same contract, so there is no data divergence.</li>
+<li><strong>Rollbacks:</strong> instant and cheap. Flip the proxy rule back to Play (no redeploy) or flip the frontend flag back to the Backbone view. Because the old code never left, rollback is a config change, not a re-release.</li>
+<li><strong>Parallel running:</strong> old and new serve simultaneously throughout. A golden contract test runs in CI on every change; optionally, live traffic can be <em>shadowed</em> to the new service and its output compared to the old before any real cut-over.</li>
+<li><strong>Observability:</strong> per-backend metrics (latency, error rate, throughput), distributed tracing across proxy &rarr; Play / NestJS via a shared correlation id, structured logs, and alerts that fire when the new path&rsquo;s error rate or latency <em>diverges</em> from the old path.</li>
+</ul>
+
+<hr>
+
+<h2>6. Architecture 5 &mdash; After migration (target)</h2>
+
+<pre>
+        Browser
+           |
+   +-------+--------------------------+
+   |                                  |
+ Static React + TypeScript app      Reverse proxy / edge
+ (served from CDN)                        |
+                                     NestJS  (owns all APIs
+                                      + new features + schema)
+                                          |
+                                  PostgreSQL  (unchanged)
+</pre>
+
+<h3>In plain terms</h3>
+<p>The end state: a pure React + TypeScript frontend talking to a pure NestJS backend. Play, Backbone, jQuery and Underscore are gone. The database &mdash; the one thing that never moved &mdash; is unchanged.</p>
+
+<h3>Technical aspects</h3>
+<ul>
+<li><strong>Frontend:</strong> a single React application with React Router for routing and a dedicated data layer (e.g. TanStack Query) for server state; built by a bundler and deployed as static assets to a CDN.</li>
+<li><strong>Backend:</strong> NestJS owns every endpoint and all new features, organised into bounded modules. It now <strong>owns the schema</strong> too &mdash; migration ownership is handed off from Play Evolutions to the NestJS toolchain in a one-time baseline.</li>
+<li><strong>Authentication:</strong> validated once at the edge; services trust a signed identity passed inward.</li>
+<li><strong>Database:</strong> the same Postgres instance, same data, the entire way through &mdash; the constant that made incremental migration possible on both ends.</li>
+<li><strong>Observability &amp; delivery:</strong> the tracing, metrics, logging and CI contract tests built during the migration remain as the operational baseline.</li>
+</ul>
+
+<p><em>Reflection:</em> the frontend and backend migrations are the <strong>same pattern applied to opposite ends</strong> of the stack &mdash; hold a stable seam still (the API contract), keep the database fixed, and replace the implementation behind the seam one small, reversible step at a time.</p>
+
+<hr>
+
+<h2>7. Risks</h2>
+<p>Each risk lists its impact and mitigation.</p>
+
+<table border="1" cellpadding="6" cellspacing="0">
+<tr>
+<th>Risk</th><th>Impact</th><th>Mitigation</th>
+</tr>
+<tr>
+<td>Hidden coupling in Backbone code (global namespace, implicit event side-effects between views)</td>
+<td>Replacing one view silently breaks another that listened to the same events; bugs appear far from the change.</td>
+<td>Keep the Collection as the single source of truth; confine framework-crossing to one bridge file; add integration tests around the bridge; migrate one small view at a time so blast radius stays tiny.</td>
+</tr>
+<tr>
+<td>Undocumented Play controller behaviour (exact validation messages, defaults, edge cases)</td>
+<td>The NestJS reimplementation subtly differs; the frontend or clients break in ways not caught until production.</td>
+<td>Golden contract tests comparing NestJS output to Play byte-for-byte; port validation rules line-for-line; run the new endpoint as a canary/shadow before cut-over.</td>
+</tr>
+<tr>
+<td>Database access conflicts (two writers, schema ownership, competing migrations)</td>
+<td>Schema drift, migration tools fighting each other, unexpected constraint or locking issues.</td>
+<td>One schema owner (Play Evolutions) throughout the transition; give NestJS a data-only DB role so it physically cannot run DDL; hand off schema ownership only after Play is retired.</td>
+</tr>
+<tr>
+<td>Shared connection-pool exhaustion (both backends draw on one database)</td>
+<td>Requests time out waiting for a connection; outages under load. (This already occurred once in early testing.)</td>
+<td>Size both pools to stay under the database&rsquo;s connection ceiling; monitor active connections; introduce a connection pooler (e.g. PgBouncer) if the service count grows.</td>
+</tr>
+<tr>
+<td>Contract / serialization drift (timestamp format, error body shape)</td>
+<td>The frontend misreads responses &mdash; e.g. wrong date rendering or swallowed error messages &mdash; a silent, hard-to-trace failure.</td>
+<td>Pin the JSON contract in one place; type it on the frontend; enforce it with golden tests in CI; use an explicit timestamp formatter that matches the incumbent exactly.</td>
+</tr>
+<tr>
+<td>Authentication inconsistency across services</td>
+<td>A request accepted by one backend is rejected by the other; users hit intermittent auth failures during the transition.</td>
+<td>A single auth source of truth: a stateless shared-secret token both services validate the same way, moving to edge validation that injects a trusted identity header.</td>
+</tr>
+<tr>
+<td>Performance regression (larger JS bundle, extra proxy hop, service cold starts)</td>
+<td>Slower page loads or higher API latency erode user experience even though features are unchanged.</td>
+<td>Capture baseline metrics before each step; code-split the frontend; keep the proxy lightweight; gate canary ramp-ups on latency SLOs and roll back on breach.</td>
+</tr>
+</table>
+
+<hr>
+<p><em>Companion documents in the repository:</em> <strong>docs/frontend-architecture.md</strong> (Backbone&rarr;React detail) and <strong>docs/backend-architecture.md</strong> (Play&rarr;NestJS detail), plus a runnable reference implementation of the first migrated view and the first migrated endpoint.</p>

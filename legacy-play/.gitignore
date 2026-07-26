@@ -10,3 +10,15 @@ target
 .sbtopts
 .env
 conf/local.conf
+
+# Part 2 — React sub-project
+frontend-react/node_modules
+frontend-react/dist
+public/javascripts/react/dist
+
+# Part 3 — NestJS sub-project (backend-nest/.env already covered by .env above)
+backend-nest/node_modules
+backend-nest/dist
+
+
+.DS_Store

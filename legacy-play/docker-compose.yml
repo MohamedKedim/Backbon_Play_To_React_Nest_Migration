@@ -1,0 +1,38 @@
+# Deployment topology for Part 3: reverse proxy in front of Play + NestJS,
+# both sharing the one Aiven Postgres. This is the production-shaped version
+# of what proxy/dev-proxy.mjs does locally.
+#
+#   docker compose up --build
+#   → proxy on :80  routes POST /api/tasks → nest, everything else → play
+#
+# Credentials come from each service's own env file (gitignored), never baked
+# into the image. The database itself is external (Aiven) — no db service here,
+# which is the whole point: two backends, one shared database.
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - play
+      - nest
+
+  play:
+    build:
+      context: .
+      dockerfile: Dockerfile.play
+    expose:
+      - "9000"
+    env_file:
+      - ./conf/local.conf.env   # DATABASE_URL etc. for Play (see note in README)
+
+  nest:
+    build:
+      context: ./backend-nest
+    expose:
+      - "3000"
+    env_file:
+      - ./backend-nest/.env

@@ -9,7 +9,11 @@ $(function () {
     // a React component as the shared source of truth.
     App.tasks = tasks;
 
-    new App.Views.TaskList({ el: '#task-list', collection: tasks });
+    // Part 2: the list view is now React (App.Views.TaskListReact), mounted
+    // via the Backbone.View wrapper in task-list-react-view.js.
+    // The legacy pure-Backbone view (App.Views.TaskList) still exists on
+    // disk for reference — see task-list-view.js — but is no longer loaded.
+    new App.Views.TaskListReact({ el: '#task-list', collection: tasks }).render();
     new App.Views.TaskForm({ el: '#task-form', collection: tasks });
 
     App.router = new App.Router({ collection: tasks });
